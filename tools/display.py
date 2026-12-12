@@ -47,6 +47,8 @@ CF.CFURLCreateFromFileSystemRepresentation.restype = vp
 CF.CFURLCreateFromFileSystemRepresentation.argtypes = [vp, ctypes.c_char_p, ctypes.c_long, ctypes.c_bool]
 CF.CFDataGetLength.restype = ctypes.c_long
 CF.CFDataGetLength.argtypes = [vp]
+CF.CFDataGetBytePtr.restype = vp
+CF.CFDataGetBytePtr.argtypes = [vp]
 CF.CFRelease.argtypes = [vp]
 CS.CGDisplayCreateUUIDFromDisplayID.restype = vp
 CS.CGDisplayCreateUUIDFromDisplayID.argtypes = [ctypes.c_uint32]
@@ -95,11 +97,42 @@ def modes(display):
     return [CF.CFArrayGetValueAtIndex(array, i) for i in range(CF.CFArrayGetCount(array))]
 
 
+def icc_summary(data):
+    """The description and the red, green and blue colorants of an ICC profile."""
+    import struct
+    out = {}
+    count = struct.unpack(">I", data[128:132])[0]
+    for i in range(count):
+        sig, offset, size = struct.unpack(">4sII", data[132 + 12 * i : 144 + 12 * i])
+        body = data[offset : offset + size]
+        sig = sig.decode("latin-1")
+        if sig == "desc":
+            kind = body[:4]
+            if kind == b"desc":
+                n = struct.unpack(">I", body[8:12])[0]
+                out["desc"] = body[12 : 12 + n].rstrip(b"\0").decode("latin-1")
+            elif kind == b"mluc":
+                length, start = struct.unpack(">II", body[20:28])
+                out["desc"] = body[start : start + length].decode("utf-16-be", "replace")
+        elif sig in ("rXYZ", "gXYZ", "bXYZ", "wtpt"):
+            xyz = struct.unpack(">iii", body[8:20])
+            out[sig] = [round(v / 65536, 4) for v in xyz]
+    return out
+
+
 def colorspace(display):
     space = CG.CGDisplayCopyColorSpace(display)
     name = pystr(CG.CGColorSpaceCopyName(space))
     icc = CG.CGColorSpaceCopyICCData(space)
-    return {"name": name, "icc_bytes": CF.CFDataGetLength(icc) if icc else 0}
+    result = {"name": name, "icc_bytes": CF.CFDataGetLength(icc) if icc else 0}
+    if icc:
+        length = CF.CFDataGetLength(icc)
+        data = ctypes.string_at(CF.CFDataGetBytePtr(icc), length)
+        try:
+            result.update(icc_summary(data))
+        except Exception as error:  # a profile this can't read is still reported by size
+            result["icc_error"] = repr(error)
+    return result
 
 
 def main():
@@ -115,6 +148,16 @@ def main():
         candidates.sort(key=lambda m: abs(CG.CGDisplayModeGetWidth(m) - want_width))
         if not candidates:
             print(json.dumps({"ok": False, "reason": "no HiDPI mode"}))
+            return
+        error = CG.CGDisplaySetDisplayMode(display, candidates[0], None)
+        print(json.dumps({"ok": error == 0, "error": error, "mode": mode_info(CG.CGDisplayCopyDisplayMode(display))}))
+    elif command == "mode":
+        want = (int(sys.argv[2]), int(sys.argv[3]))
+        candidates = [m for m in modes(display)
+                      if (CG.CGDisplayModeGetPixelWidth(m), CG.CGDisplayModeGetPixelHeight(m)) == want
+                      and CG.CGDisplayModeGetWidth(m) == want[0]]
+        if not candidates:
+            print(json.dumps({"ok": False, "reason": f"no {want[0]}x{want[1]} mode"}))
             return
         error = CG.CGDisplaySetDisplayMode(display, candidates[0], None)
         print(json.dumps({"ok": error == 0, "error": error, "mode": mode_info(CG.CGDisplayCopyDisplayMode(display))}))
