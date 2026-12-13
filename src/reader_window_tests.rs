@@ -16,7 +16,8 @@ impl Platform for Headless {
     }
 }
 
-/// Conversations 1 and 2 in one account's inbox, a message each.
+/// Conversations 1 and 2 in one account's inbox, a message each. The second
+/// is unread.
 fn seed_inbox(runtime: &tokio::runtime::Runtime, core: &CoreMailSource) {
     runtime
         .block_on(core.file_core().db.write(move |conn| {
@@ -40,7 +41,8 @@ fn seed_inbox(runtime: &tokio::runtime::Runtime, core: &CoreMailSource) {
                 conn.execute(
                     &format!(
                         "INSERT INTO messages (id,account_id,thread_id,folder_id,uid,subject,from_addr,date,is_read,body_state)
-                         VALUES ({id},1,{id},1,{id},'{subject}','sender@example.test',{id},1,'cached')"
+                         VALUES ({id},1,{id},1,{id},'{subject}','sender@example.test',{id},{read},'cached')",
+                        read = i32::from(id == 1)
                     ),
                     [],
                 )?;
@@ -104,6 +106,7 @@ fn conversations_open_in_windows_of_their_own_and_close_once_they_leave() {
     state.core = Some(core.clone());
     state.using_core = true;
     state.scope = Scope::UNIFIED_INBOX;
+    state.mark_read = flectar_mail_core::models::MarkRead::AfterFiveSeconds;
     let state = Rc::new(RefCell::new(state));
     mail_work::register(&app, &state, runtime.handle());
     mail_work::refresh(&app, &state, runtime.handle(), false, &[]).unwrap();
@@ -145,6 +148,14 @@ fn conversations_open_in_windows_of_their_own_and_close_once_they_leave() {
     );
     assert_eq!(reader_window::row(1).map(|row| row.id), Some(rows[0].id));
     assert_eq!(reader_window::row(2).map(|row| row.id), Some(rows[1].id));
+
+    // The unread conversation's window waits to mark it read, as Settings
+    // says, and marking it by hand ends the wait, so it stays as marked.
+    let unread = 1 + rows.iter().position(|row| row.unread).unwrap() as u64;
+    assert!(reader_window::waits_to_mark_read(unread));
+    assert!(!reader_window::waits_to_mark_read(3 - unread));
+    window(unread).invoke_message_action("mark_unread".into());
+    assert!(!reader_window::waits_to_mark_read(unread));
 
     // Archiving its conversation closes the window, and acts on that
     // conversation alone.
