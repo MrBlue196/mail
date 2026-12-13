@@ -23,14 +23,13 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           repository: flectar/mail
-          ref: refs/pull/814/head
+          ref: tmp/fix814
           path: mail
           persist-credentials: false
       - name: Apply the probe
         working-directory: mail
         run: |
           git log -1 --format='%H %s'
-          patch -p0 --forward crates/i-slint-backend-winit/renderer/sw.rs < ../probe/instrument.diff
           cp -R ../probe/probe-app probe-app
           cp Cargo.lock probe-app/Cargo.lock
       - name: Toolchain
@@ -53,7 +52,7 @@ jobs:
           venv/bin/python probe/tools/display.py list | tee out/display-before.json
           system_profiler SPDisplaysDataType | tee out/displays.txt
       - name: Probe at the default display mode
-        run: venv/bin/python probe/tools/drive.py mail/target/release/probe-app out/1x
+        run: venv/bin/python probe/tools/drive.py mail/target/release/probe-app out/1x --modes A_cgimage,FIX
       - name: Probe at 2x
         continue-on-error: true
         run: |
@@ -68,7 +67,7 @@ jobs:
         run: |
           venv/bin/python probe/tools/display.py profile "/System/Library/ColorSync/Profiles/Display P3.icc" | tee out/p3.json
           sleep 3
-          venv/bin/python probe/tools/drive.py mail/target/release/probe-app out/p3 --colour-only --modes A_cgimage,B_pr,C_srgb,D_screen
+          venv/bin/python probe/tools/drive.py mail/target/release/probe-app out/p3 --colour-only --modes A_cgimage,FIX
           venv/bin/python probe/tools/display.py profile-reset | tee -a out/p3.json
           venv/bin/python probe/tools/display.py list > out/display-after.json
       - name: Analyze

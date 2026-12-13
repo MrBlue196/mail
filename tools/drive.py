@@ -23,6 +23,8 @@ MODES = {
     "D_screen": {"PROBE814_COLORSPACE": "screen"},
     "E_release_notear": {"PROBE814_RELEASE": "1", "PROBE814_NOTEAR": "1"},
     "F_opaque": {"PROBE814_RELEASE": "1", "PROBE814_NOTEAR": "1", "PROBE814_OPAQUE": "1"},
+    # The fix branch, which has no probe switches.
+    "FIX": {},
 }
 
 
